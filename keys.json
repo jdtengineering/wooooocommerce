@@ -1,0 +1,8 @@
+{
+    "platform": "woocommerce",
+    "url": "https://example.com",
+    "consumer_key": "your_key",
+    "consumer_secret": "your_secret",
+    "shopify_store_domain": "example.myshopify.com",
+    "shopify_access_token": "your_shopify_access_token"
+}
