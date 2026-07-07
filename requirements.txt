@@ -1,3 +1,4 @@
 woocommerce
 python-dateutil
 playsound==1.2.2
+requests

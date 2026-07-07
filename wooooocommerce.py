@@ -21,7 +21,7 @@ fastspecialsound = None
 
 # sound settings
 # 24 hour notation
-no_sound_before = 11
+no_sound_before = 10
 no_sound_after = 18
 
 # if the order total (excl. shipping) is greater than this value,
@@ -31,6 +31,33 @@ magic_value = 250
 # change working directory to this folder
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
+def convert_to_eur(amount: float, currency: str) -> float:
+    """
+    Convert a given amount from a specific currency to EUR using fixed rates.
+
+    Args:
+        amount (float): The amount in the original currency.
+        currency (str): The currency code, e.g. "USD", "AUD".
+
+    Returns:
+        float: Amount in EUR.
+    """
+    rates_to_eur = {
+        "USD": 0.92,   # 1 USD = 0.92 EUR
+        "AUD": 0.60,   # 1 AUD = 0.60 EUR
+        "GBP": 1.15,   # 1 GBP = 1.15 EUR
+        "CAD": 0.68,   # 1 CAD = 0.68 EUR
+        "CHF": 1.03,   # 1 CHF = 1.03 EUR
+        "JPY": 0.0060, # 1 JPY = 0.0060 EUR
+        "EUR": 1.00    # No conversion needed
+    }
+
+    rate = rates_to_eur.get(currency.upper())
+    if rate is None:
+        print(f"Unsupported currency: {currency}")
+        return 1.0
+
+    return amount * rate
 
 # check if sound.wav exists
 try:
@@ -91,6 +118,8 @@ while True:
         shipping_method = latest_order["shipping_lines"][0]["method_title"]
         fastshipping = not "free" in shipping_method.lower()
 
+
+
         # read previous last order
         with open("last_order.txt", "r") as f:
             prev_last_order_str = f.read()
@@ -100,7 +129,8 @@ while True:
                     and latest_order['status'] == "processing"
                 ):
                     print("new order!!!")
-                    specialorder = float(latest_order['total']) - float(latest_order['shipping_total']) > magic_value
+                    eur_value = convert_to_eur(amount=float(latest_order['total']) - float(latest_order['shipping_total']), currency=latest_order['currency'])
+                    specialorder = eur_value > magic_value
                     if sound and no_sound_before <= datetime.now().hour < no_sound_after:
                         if fastshipping and fastsound:
                             if specialorder and fastspecialsound:

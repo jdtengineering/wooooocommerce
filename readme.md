@@ -48,6 +48,35 @@ venv\Scripts\activate
 python wooooocommerce.py
 ```
 
+### Configuring Wix
+The Wix script (`whix.py`) only detects *that* a new order was placed and plays the normal sound — no special orders or shipping detection.
+
+You need a Wix **API key**. Only the Wix account owner (or a co-owner) can create one:
+
+1. Go to the [API Keys Manager](https://manage.wix.com/account/api-keys) and click **Generate API Key**.
+2. Give it a name, and under **Permissions** pick the site-level **Wix Stores** permissions (this includes reading orders).
+3. Under **Site access**, restrict the key to just your store's site.
+4. Copy the key right away — Wix shows it only once. Don't share it with anyone!
+5. Find your **site ID**: it's the long ID in your dashboard URL, right after `/dashboard/`:
+   `https://manage.wix.com/dashboard/<THIS-IS-YOUR-SITE-ID>/home`
+
+Put both in a file called `wix_keys.json`:
+
+```
+{
+    "api_key": "your_api_key",
+    "site_id": "your_site_id"
+}
+```
+
+Then run:
+```
+venv\Scripts\activate
+python whix.py
+```
+
+Note: there is no Wix sandbox — the key talks to your live shop. To test, create a manual order in the Wix dashboard (Orders → Add Order) and the sound should play.
+
 ### How to install as service on Ubuntu Linux
 Copy `wooooocommerce.service` to `/etc/systemd/system/`
 

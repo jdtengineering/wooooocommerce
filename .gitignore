@@ -131,3 +131,13 @@ dmypy.json
 keys.json
 last_order.txt
 
+# shop credentials
+shopify_keys.json
+wix_keys.json
+keys.json.woo
+
+# runtime state / caches
+last_order_wix.txt
+exchange_rates.json
+catalog_threshold.json
+

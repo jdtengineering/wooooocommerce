@@ -1,6 +1,6 @@
 from time import sleep
 from dateutil import parser
-from datetime import datetime
+from datetime import datetime, timedelta
 from playsound import playsound
 import requests
 import json
@@ -17,8 +17,17 @@ sound = specialsound = fastsound = fastspecialsound = None
 no_sound_before = 11
 no_sound_after = 18
 
-# if order total (excl. shipping) > magic_value → play special sound
+# fallback threshold if the product catalog was never fetched successfully:
+# if order total (excl. shipping, in EUR) > magic_value → play special sound
 magic_value = 250
+
+# rates and catalog prices are refreshed daily; after a failed attempt
+# wait an hour before trying again
+REFRESH_SECONDS = 24 * 60 * 60
+RETRY_SECONDS = 60 * 60
+
+RATES_CACHE_FILE = "exchange_rates.json"
+THRESHOLD_CACHE_FILE = "catalog_threshold.json"
 
 # run relative to this file
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -49,9 +58,133 @@ with open("shopify_keys.json", "r") as f:
 # Shopify settings
 API_VERSION = "2024-10"  # works fine; Shopify keeps older versions active for a while
 BASE = f"https://{shop}/admin/api/{API_VERSION}"
+HEADERS = {
+    "X-Shopify-Access-Token": access_token,
+    "Content-Type": "application/json",
+}
 
 # ensure last_order.txt exists
 open("last_order.txt", "a+").close()
+
+# multiply an amount in currency X by rates_to_eur[X] to get EUR;
+# fallback values in case the exchange rate API was never reachable
+rates_to_eur = {
+    "USD": 0.92,
+    "AUD": 0.60,
+    "GBP": 1.15,
+    "CAD": 0.68,
+    "CHF": 1.03,
+    "JPY": 0.0060,
+    "EUR": 1.00,
+}
+
+# cost of buying one of each product, in EUR; None → fall back to magic_value
+threshold_eur = None
+
+_rates_state = {"fetched_at": None, "retry_at": None}
+_threshold_state = {"fetched_at": None, "retry_at": None}
+
+# load caches from a previous run so a restart doesn't refetch everything
+try:
+    with open(RATES_CACHE_FILE) as f:
+        _cache = json.load(f)
+    _rates_state["fetched_at"] = parser.parse(_cache["fetched_at"])
+    rates_to_eur = _cache["rates"]
+except (IOError, ValueError, KeyError):
+    pass
+
+try:
+    with open(THRESHOLD_CACHE_FILE) as f:
+        _cache = json.load(f)
+    _threshold_state["fetched_at"] = parser.parse(_cache["fetched_at"])
+    threshold_eur = float(_cache["threshold_eur"])
+except (IOError, ValueError, KeyError):
+    pass
+
+def _needs_refresh(state):
+    now = datetime.now()
+    if state["fetched_at"] and (now - state["fetched_at"]).total_seconds() < REFRESH_SECONDS:
+        return False
+    if state["retry_at"] and now < state["retry_at"]:
+        return False
+    return True
+
+def convert_to_eur(amount, currency):
+    rate = rates_to_eur.get(currency.upper())
+    if rate is None:
+        print(f"Unsupported currency: {currency}, using amount unconverted")
+        return amount
+    return amount * rate
+
+def refresh_rates():
+    """Fetch daily EUR exchange rates from the ECB (via the free frankfurter.app API)."""
+    global rates_to_eur
+    if not _needs_refresh(_rates_state):
+        return
+    try:
+        r = requests.get("https://api.frankfurter.app/latest", params={"base": "EUR"}, timeout=20)
+        r.raise_for_status()
+        # frankfurter returns EUR→X, we want X→EUR
+        rates = {cur: 1.0 / rate for cur, rate in r.json()["rates"].items() if rate}
+        rates["EUR"] = 1.0
+        rates_to_eur = rates
+        _rates_state["fetched_at"] = datetime.now()
+        _rates_state["retry_at"] = None
+        with open(RATES_CACHE_FILE, "w") as f:
+            json.dump({"fetched_at": _rates_state["fetched_at"].isoformat(), "rates": rates}, f, indent=2)
+        print(f"Updated exchange rates ({len(rates)} currencies)")
+    except Exception as e:
+        print(f"Could not update exchange rates ({e}), keeping previous rates")
+        _rates_state["retry_at"] = datetime.now() + timedelta(seconds=RETRY_SECONDS)
+
+def refresh_threshold():
+    """
+    Recompute the special order threshold daily: the price of buying
+    one of each (active) product in the shop, converted to EUR.
+    """
+    global threshold_eur
+    if not _needs_refresh(_threshold_state):
+        return
+    try:
+        r = requests.get(f"{BASE}/shop.json", headers=HEADERS, timeout=20)
+        r.raise_for_status()
+        shop_currency = r.json()["shop"]["currency"]
+
+        total = 0.0
+        count = 0
+        url = f"{BASE}/products.json"
+        # active only (no drafts/archived), and published (no unlisted products)
+        params = {"limit": 250, "status": "active", "published_status": "published", "fields": "id,variants"}
+        while url:
+            r = requests.get(url, headers=HEADERS, params=params, timeout=30)
+            r.raise_for_status()
+            for product in r.json().get("products", []):
+                variants = product.get("variants") or []
+                if not variants:
+                    continue
+                try:
+                    total += float(variants[0].get("price") or "0")
+                    count += 1
+                except ValueError:
+                    pass
+            # cursor pagination: next page URL comes from the Link header
+            url = r.links.get("next", {}).get("url")
+            params = None  # the next URL already contains all query params
+
+        threshold_eur = convert_to_eur(total, shop_currency)
+        _threshold_state["fetched_at"] = datetime.now()
+        _threshold_state["retry_at"] = None
+        with open(THRESHOLD_CACHE_FILE, "w") as f:
+            json.dump({
+                "fetched_at": _threshold_state["fetched_at"].isoformat(),
+                "threshold_eur": threshold_eur,
+                "product_count": count,
+                "shop_currency": shop_currency,
+            }, f, indent=2)
+        print(f"Updated special order threshold: EUR {threshold_eur:.2f} ({count} products)")
+    except Exception as e:
+        print(f"Could not update catalog prices ({e}), keeping previous threshold")
+        _threshold_state["retry_at"] = datetime.now() + timedelta(seconds=RETRY_SECONDS)
 
 print("Started, checking for new Shopify orders...")
 
@@ -70,11 +203,7 @@ def get_latest_order():
             "id,created_at,cancelled_at,financial_status,shipping_lines,total_price,currency"
         ])
     }
-    headers = {
-        "X-Shopify-Access-Token": access_token,
-        "Content-Type": "application/json",
-    }
-    r = requests.get(url, headers=headers, params=params, timeout=20)
+    r = requests.get(url, headers=HEADERS, params=params, timeout=20)
     r.raise_for_status()
     data = r.json()
     orders = data.get("orders", [])
@@ -118,7 +247,8 @@ def play_sound_for(order):
     except ValueError:
         total_price = 0.0
     shipping_total = sum_shipping_lines(order)
-    specialorder = (total_price - shipping_total) > magic_value
+    eur_value = convert_to_eur(total_price - shipping_total, order.get("currency") or "EUR")
+    specialorder = eur_value > (threshold_eur if threshold_eur is not None else magic_value)
     fastshipping = has_fast_shipping(order)
 
     now_ok = no_sound_before <= datetime.now().hour < no_sound_after
@@ -137,6 +267,8 @@ def play_sound_for(order):
 
 while True:
     try:
+        refresh_rates()
+        refresh_threshold()
         latest = get_latest_order()
         if latest:
             latest_created_str = latest["created_at"]
