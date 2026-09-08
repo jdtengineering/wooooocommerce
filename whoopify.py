@@ -10,8 +10,13 @@ SOUND_FILENAME = "sound.wav"
 SPECIAL_SOUND_FILENAME = "special_sound.wav"
 FAST_SHIPPING_FILENAME = "fast_sound.wav"
 FAST_SPECIAL_SHIPPING_FILENAME = "fast_special_sound.wav"
+TIMETOSSER_SOUND_FILENAME = "timetosser_sound.wav"
 
-sound = specialsound = fastsound = fastspecialsound = None
+# an order containing a product whose title/name contains this (case-insensitive)
+# plays the timetosser sound, overriding the special/fast sounds
+TIMETOSSER_KEYWORD = "timetosser"
+
+sound = specialsound = fastsound = fastspecialsound = timetossersound = None
 
 # sound settings (24h)
 no_sound_before = 11
@@ -48,6 +53,8 @@ fastsound = _exists(FAST_SHIPPING_FILENAME) or None
 if not fastsound: print("Fast shipping audio file not found")
 fastspecialsound = _exists(FAST_SPECIAL_SHIPPING_FILENAME) or None
 if not fastspecialsound: print("Fast special shipping audio file not found")
+timetossersound = _exists(TIMETOSSER_SOUND_FILENAME) or None
+if not timetossersound: print("Timetosser audio file not found")
 
 # load Shopify keys
 with open("shopify_keys.json", "r") as f:
@@ -117,12 +124,13 @@ def convert_to_eur(amount, currency):
     return amount * rate
 
 def refresh_rates():
-    """Fetch daily EUR exchange rates from the ECB (via the free frankfurter.app API)."""
+    """Fetch daily EUR exchange rates from the ECB (via the free frankfurter.dev API)."""
     global rates_to_eur
     if not _needs_refresh(_rates_state):
         return
     try:
-        r = requests.get("https://api.frankfurter.app/latest", params={"base": "EUR"}, timeout=20)
+        # canonical endpoint; api.frankfurter.app now 301-redirects here
+        r = requests.get("https://api.frankfurter.dev/v1/latest", params={"base": "EUR"}, timeout=20)
         r.raise_for_status()
         # frankfurter returns EUR→X, we want X→EUR
         rates = {cur: 1.0 / rate for cur, rate in r.json()["rates"].items() if rate}
@@ -200,7 +208,7 @@ def get_latest_order():
         "status": "any",
         "order": "created_at desc",   # newest first
         "fields": ",".join([
-            "id,created_at,cancelled_at,financial_status,shipping_lines,total_price,currency"
+            "id,created_at,cancelled_at,financial_status,shipping_lines,total_price,currency,line_items"
         ])
     }
     r = requests.get(url, headers=HEADERS, params=params, timeout=20)
@@ -229,6 +237,14 @@ def has_fast_shipping(order):
     title = (sl[0].get("title") or "").lower()
     return "free" not in title
 
+def has_timetosser(order):
+    """True if any line item's title/name contains the timetosser keyword."""
+    for li in order.get("line_items", []):
+        text = f"{li.get('title') or ''} {li.get('name') or ''}".lower()
+        if TIMETOSSER_KEYWORD in text:
+            return True
+    return False
+
 def should_notify(order):
     """
     Mimic your Woo 'processing' check:
@@ -255,7 +271,10 @@ def play_sound_for(order):
     if not now_ok or not sound:
         return
 
-    if fastshipping and fastsound:
+    # a timetosser in the cart overrides the special/fast sounds
+    if has_timetosser(order) and timetossersound:
+        playsound(TIMETOSSER_SOUND_FILENAME)
+    elif fastshipping and fastsound:
         if specialorder and fastspecialsound:
             playsound(FAST_SPECIAL_SHIPPING_FILENAME)
         else:
