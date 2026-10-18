@@ -22,6 +22,12 @@ sound = specialsound = fastsound = fastspecialsound = timetossersound = None
 no_sound_before = 11
 no_sound_after = 18
 
+
+def sound_allowed():
+    """True on weekdays (Mon-Fri) between no_sound_before and no_sound_after."""
+    now = datetime.now()
+    return now.weekday() < 5 and no_sound_before <= now.hour < no_sound_after
+
 # fallback threshold if the product catalog was never fetched successfully:
 # if order total (excl. shipping, in EUR) > magic_value → play special sound
 magic_value = 250
@@ -267,8 +273,7 @@ def play_sound_for(order):
     specialorder = eur_value > (threshold_eur if threshold_eur is not None else magic_value)
     fastshipping = has_fast_shipping(order)
 
-    now_ok = no_sound_before <= datetime.now().hour < no_sound_after
-    if not now_ok or not sound:
+    if not sound_allowed() or not sound:
         return
 
     # a timetosser in the cart overrides the special/fast sounds

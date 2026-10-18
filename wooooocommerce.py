@@ -21,8 +21,14 @@ fastspecialsound = None
 
 # sound settings
 # 24 hour notation
-no_sound_before = 10
+no_sound_before = 11
 no_sound_after = 18
+
+
+def sound_allowed():
+    """True on weekdays (Mon-Fri) between no_sound_before and no_sound_after."""
+    now = datetime.now()
+    return now.weekday() < 5 and no_sound_before <= now.hour < no_sound_after
 
 # if the order total (excl. shipping) is greater than this value,
 # play the special sound
@@ -131,7 +137,7 @@ while True:
                     print("new order!!!")
                     eur_value = convert_to_eur(amount=float(latest_order['total']) - float(latest_order['shipping_total']), currency=latest_order['currency'])
                     specialorder = eur_value > magic_value
-                    if sound and no_sound_before <= datetime.now().hour < no_sound_after:
+                    if sound and sound_allowed():
                         if fastshipping and fastsound:
                             if specialorder and fastspecialsound:
                                 playsound(FAST_SPECIAL_SHIPPING_FILENAME)

@@ -14,6 +14,12 @@ LAST_ORDER_FILE = "last_order_wix.txt"  # own state file so this can run next to
 no_sound_before = 11
 no_sound_after = 18
 
+
+def sound_allowed():
+    """True on weekdays (Mon-Fri) between no_sound_before and no_sound_after."""
+    now = datetime.now()
+    return now.weekday() < 5 and no_sound_before <= now.hour < no_sound_after
+
 # run relative to this file
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
@@ -86,7 +92,7 @@ while True:
 
             if is_new:
                 print("new order!!!")
-                if sound and no_sound_before <= datetime.now().hour < no_sound_after:
+                if sound and sound_allowed():
                     playsound(SOUND_FILENAME)
                 with open(LAST_ORDER_FILE, "w") as f:
                     f.write(latest_created_str)
