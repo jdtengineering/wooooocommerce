@@ -5,6 +5,19 @@ from playsound import playsound
 import requests
 import json
 import os
+import threading
+
+# playsound's Linux fallback shells out to another process with no timeout;
+# if that ever hangs, it silently wedges the whole polling loop forever.
+# Run it in a daemon thread and give up waiting after this long.
+PLAYSOUND_TIMEOUT_SECONDS = 15
+
+def safe_playsound(filename):
+    t = threading.Thread(target=playsound, args=(filename,), daemon=True)
+    t.start()
+    t.join(PLAYSOUND_TIMEOUT_SECONDS)
+    if t.is_alive():
+        print(f"Warning: playsound({filename}) hung past {PLAYSOUND_TIMEOUT_SECONDS}s, moving on")
 
 SOUND_FILENAME = "sound.wav"
 SPECIAL_SOUND_FILENAME = "special_sound.wav"
@@ -278,16 +291,16 @@ def play_sound_for(order):
 
     # a timetosser in the cart overrides the special/fast sounds
     if has_timetosser(order) and timetossersound:
-        playsound(TIMETOSSER_SOUND_FILENAME)
+        safe_playsound(TIMETOSSER_SOUND_FILENAME)
     elif fastshipping and fastsound:
         if specialorder and fastspecialsound:
-            playsound(FAST_SPECIAL_SHIPPING_FILENAME)
+            safe_playsound(FAST_SPECIAL_SHIPPING_FILENAME)
         else:
-            playsound(FAST_SHIPPING_FILENAME)
+            safe_playsound(FAST_SHIPPING_FILENAME)
     elif specialorder and specialsound:
-        playsound(SPECIAL_SOUND_FILENAME)
+        safe_playsound(SPECIAL_SOUND_FILENAME)
     else:
-        playsound(SOUND_FILENAME)
+        safe_playsound(SOUND_FILENAME)
 
 while True:
     try:
